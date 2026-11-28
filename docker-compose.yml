@@ -1,0 +1,80 @@
+# Ruta Viva: app completa (front, API, MySQL, Redis).
+# nginx + certbot viven aparte en infra/ y llegan a la app por host.docker.internal.
+# Los puertos 8090 y 8091 NO se abren en el Security Group: solo nginx (80/443) es publico.
+
+services:
+  ruta-front:
+    image: ruta-front:v1.0
+    build:
+      context: ./cliente
+    container_name: ruta-front
+    ports:
+      - "8090:80"
+    restart: unless-stopped
+    networks:
+      - ruta-net
+
+  ruta-api:
+    image: ruta-api:v1.0
+    build:
+      context: ./servicio
+    container_name: ruta-api
+    environment:
+      DC_SERVER_PORT: ${ENV_SERVER_PORT}
+      DC_DB_HOST: ${ENV_DB_HOST}
+      DC_DB_PORT: ${ENV_DB_PORT}
+      DC_DB_NAME: ${ENV_DB_NAME}
+      DC_DB_USER: ${ENV_DB_USER}
+      DC_DB_PASS: ${ENV_DB_PASS}
+      DC_REDIS_HOST: ${ENV_REDIS_HOST}
+    ports:
+      - "8091:8080"
+    depends_on:
+      ruta-db:
+        condition: service_healthy
+      ruta-cache:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - ruta-net
+
+  ruta-db:
+    image: mysql:8.0
+    container_name: ruta-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ENV_DB_PASS}
+      MYSQL_DATABASE: ${ENV_DB_NAME}
+      TZ: America/Mexico_City
+    volumes:
+      - ruta-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      ruta-net:
+        # Igual que en clase: docker run --network ... --network-alias database
+        # La API se conecta a MySQL por este nombre de servicio, nunca por localhost.
+        aliases:
+          - database
+
+  ruta-cache:
+    image: redis:7-alpine
+    container_name: ruta-cache
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - ruta-cache-data:/data
+    restart: unless-stopped
+    networks:
+      - ruta-net
+
+volumes:
+  ruta-db-data:
+  ruta-cache-data:
+
+networks:
+  ruta-net:
+    name: ruta-net
