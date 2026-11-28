@@ -16,3 +16,7 @@ infra/certbot/
 *.iml
 .vscode/
 .DS_Store
+
+# Llaves de acceso a la EC2 (NUNCA subirlas)
+*.pem
+*.ppk
