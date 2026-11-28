@@ -190,9 +190,19 @@ export default function App() {
       return
     }
     const g = gps.current
+    const enviar = () => {
+      if (g.ultima) api.enviarPosicion({ unidadId: miId.current, rutaId, ...g.ultima }).catch(() => {})
+    }
     g.watch = navigator.geolocation.watchPosition(
       (pos) => {
+        const primera = !g.ultima
         g.ultima = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+        // La primera posicion se manda de inmediato para que la unidad aparezca
+        // sin esperar los 5 s del intervalo
+        if (primera) {
+          enviar()
+          avisar('Compartiendo tu ubicación cada 5 s')
+        }
       },
       (err) => {
         avisar(err.code === 1 ? 'Diste "no permitir" a la ubicación' : 'No se pudo leer el GPS')
@@ -200,12 +210,9 @@ export default function App() {
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 },
     )
-    g.timer = window.setInterval(() => {
-      if (!g.ultima) return
-      api.enviarPosicion({ unidadId: miId.current, rutaId, ...g.ultima }).catch(() => {})
-    }, INTERVALO_GPS_MS)
+    g.timer = window.setInterval(enviar, INTERVALO_GPS_MS)
     setCompartiendo(true)
-    avisar('Compartiendo tu ubicación cada 5 s')
+    avisar('Buscando tu ubicación…')
   }, [rutaId, avisar, dejarDeCompartir])
 
   // Si cambias de ruta mientras compartes, se detiene para no mezclar rutas
