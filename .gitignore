@@ -1,0 +1,18 @@
+# Secretos
+.env
+
+# Front
+cliente/node_modules/
+cliente/dist/
+
+# Back
+servicio/target/
+
+# Certificados (se generan en la EC2)
+infra/certbot/
+
+# IDEs y sistema
+.idea/
+*.iml
+.vscode/
+.DS_Store
