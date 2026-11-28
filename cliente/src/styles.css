@@ -1,0 +1,218 @@
+:root {
+  --tinta: #14213d;
+  --tinta-suave: #4a5568;
+  --fondo: #f6f4ef;
+  --papel: #ffffff;
+  --linea: #e4e0d6;
+  --acento: #fca311;
+  --llena: #d1495b;
+  --nopaso: #6d597a;
+  --desvio: #edae49;
+  --ok: #2a9d8f;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--tinta);
+  background: var(--fondo);
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+button { font: inherit; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.app {
+  position: relative;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------- Barra superior ---------- */
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--tinta);
+  color: #fff;
+  z-index: 1001;
+}
+.marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: 0.2px; }
+.estado { display: flex; align-items: center; gap: 6px; font-size: 13px; opacity: 0.8; }
+.estado i { width: 8px; height: 8px; border-radius: 50%; background: #9aa3b2; }
+.estado.on i { background: #4ade80; box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); animation: latido 2s infinite; }
+@keyframes latido {
+  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); }
+  70% { box-shadow: 0 0 0 8px rgba(74, 222, 128, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
+}
+
+/* ---------- Chips de rutas ---------- */
+.chips {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  overflow-x: auto;
+  background: var(--papel);
+  border-bottom: 1px solid var(--linea);
+  z-index: 1000;
+  scrollbar-width: none;
+}
+.chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--linea);
+  background: var(--papel);
+  color: var(--tinta);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.chip.activa { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, white); font-weight: 600; }
+
+/* ---------- Mapa ---------- */
+.mapa { flex: 1; z-index: 0; }
+
+.unidad {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--c);
+  border: 3px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  display: grid;
+  place-items: center;
+  transition: transform 0.3s;
+}
+.unidad::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #fff;
+}
+.unidad span { display: none; }
+.unidad.propia { background: var(--tinta); outline: 3px solid var(--acento); }
+.unidad.propia::after { display: none; }
+.unidad.propia span { display: block; color: #fff; font-size: 11px; font-weight: 700; }
+
+.reporte-pin {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.reporte-pin.llena { background: var(--llena); }
+.reporte-pin.nopaso { background: var(--nopaso); }
+.reporte-pin.desvio { background: var(--desvio); color: var(--tinta); }
+
+.popup-parada { min-width: 170px; }
+.popup-parada p { margin: 6px 0; }
+
+/* ---------- Aviso flotante ---------- */
+.aviso {
+  position: absolute;
+  top: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--tinta);
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  z-index: 1002;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  max-width: calc(100% - 32px);
+  text-align: center;
+}
+
+/* ---------- Panel inferior ---------- */
+.panel {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  background: var(--papel);
+  border-radius: 18px;
+  padding: 8px 16px 14px;
+  box-shadow: 0 10px 30px rgba(20, 33, 61, 0.22);
+  z-index: 1000;
+  max-width: 440px;
+  transition: transform 0.25s ease;
+}
+.panel.cerrado { transform: translateY(calc(100% - 64px)); }
+.asa {
+  display: block;
+  margin: 0 auto 6px;
+  width: 44px;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--linea);
+}
+.panel-cabeza h1 { margin: 0; font-size: 18px; line-height: 1.25; }
+.meta { margin: 2px 0 12px; color: var(--tinta-suave); font-size: 14px; }
+
+.principal {
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ruta);
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+}
+.principal.activo { background: var(--tinta); }
+.nota { margin: 8px 0 12px; font-size: 13px; color: var(--tinta-suave); text-align: center; }
+
+.reportar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rep {
+  padding: 10px 4px;
+  border-radius: 10px;
+  border: 1.5px solid var(--linea);
+  background: var(--papel);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tinta);
+}
+.rep.llena { border-color: var(--llena); color: var(--llena); }
+.rep.nopaso { border-color: var(--nopaso); color: var(--nopaso); }
+.rep.desvio { border-color: var(--desvio); color: #a06a00; }
+
+.lista-reportes { list-style: none; margin: 12px 0 0; padding: 0; font-size: 14px; }
+.lista-reportes li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--linea); }
+.lista-reportes time { margin-left: auto; color: var(--tinta-suave); font-size: 13px; }
+.punto { width: 10px; height: 10px; border-radius: 3px; }
+.punto.llena { background: var(--llena); }
+.punto.nopaso { background: var(--nopaso); }
+.punto.desvio { background: var(--desvio); }
+
+.demo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--linea);
+  font-size: 13px;
+  color: var(--tinta-suave);
+}
+.demo span { text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; font-weight: 700; }
+.link { border: 0; background: none; padding: 0; color: #1d4ed8; font-weight: 600; font-size: 13px; }
+
+@media (min-width: 720px) {
+  .panel { left: 16px; right: auto; bottom: 16px; width: 380px; }
+  .aviso { top: 130px; }
+}
