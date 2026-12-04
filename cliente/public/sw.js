@@ -46,9 +46,9 @@ self.addEventListener('fetch', (e) => {
   } else if (url.origin !== self.location.origin) {
     return
   } else if (url.pathname.startsWith(`${API}/rutas`)) {
-    e.respondWith(primeroRed(request, CACHE_DATOS, request))
+    e.respondWith(primeroRed(request, CACHE_DATOS, request).then(marcarSiEsGuardada))
   } else if (request.mode === 'navigate' && url.pathname.startsWith(ALCANCE)) {
-    e.respondWith(primeroRed(request, CACHE_APP, ALCANCE))
+    e.respondWith(primeroRed(request, CACHE_APP, ALCANCE).then((r) => r.resp))
   } else if (url.pathname.startsWith(ALCANCE)) {
     e.respondWith(primeroCache(request, CACHE_APP))
   }
@@ -59,12 +59,20 @@ async function primeroRed(request, nombre, clave) {
   try {
     const resp = await fetch(request)
     if (resp.ok) await cache.put(clave, resp.clone())
-    return resp
+    return { resp, guardada: false }
   } catch (error) {
     const guardada = await cache.match(clave, { ignoreVary: true })
-    if (guardada) return guardada
+    if (guardada) return { resp: guardada, guardada: true }
     throw error
   }
+}
+
+/** La app necesita distinguir datos guardados de datos frescos para avisar "sin conexion". */
+function marcarSiEsGuardada({ resp, guardada }) {
+  if (!guardada) return resp
+  const headers = new Headers(resp.headers)
+  headers.set('X-Guardada', '1')
+  return new Response(resp.body, { status: resp.status, headers })
 }
 
 async function primeroCache(request, nombre) {

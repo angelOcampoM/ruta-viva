@@ -24,6 +24,9 @@ export const sesion = {
   },
 }
 
+/** Avisa a la app si el servidor respondio de verdad (navigator.onLine falla con wifi sin internet). */
+const avisarRed = (hay) => window.dispatchEvent(new CustomEvent('rv-red', { detail: hay }))
+
 export class SinConexion extends Error {}
 
 async function pedir(url, { metodo = 'GET', cuerpo } = {}) {
@@ -39,8 +42,10 @@ async function pedir(url, { metodo = 'GET', cuerpo } = {}) {
       body: cuerpo && JSON.stringify(cuerpo),
     })
   } catch {
+    avisarRed(false)
     throw new SinConexion('No hay conexión con el servidor')
   }
+  avisarRed(!resp.headers.has('X-Guardada'))
   const json = await resp.json().catch(() => null)
   if (!resp.ok) {
     if (resp.status === 401 && token) window.dispatchEvent(new Event('rv-sesion-vencida'))

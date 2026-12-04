@@ -13,7 +13,8 @@ export default function Admin({ usuario }) {
   const hacer = useCallback(async (accion, exito) => {
     try {
       const resultado = await accion()
-      setMensaje(exito ? { texto: exito } : null)
+      // Las cargas de datos no llevan mensaje: no deben borrar el de la accion anterior
+      if (exito) setMensaje({ texto: exito })
       return resultado ?? true
     } catch (e) {
       setMensaje({ texto: e.message, error: true })
