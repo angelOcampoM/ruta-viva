@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/reportes")
+@RequestMapping("/reportes")
 public class ReporteController {
 
     private final ReporteService reporteService;

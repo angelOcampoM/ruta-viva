@@ -2,9 +2,12 @@ package mx.utez.rutaviva.service;
 
 import mx.utez.rutaviva.dto.PosicionRequest;
 import mx.utez.rutaviva.dto.UnidadDto;
+import mx.utez.rutaviva.model.Usuario;
+import mx.utez.rutaviva.repository.UsuarioRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -17,7 +20,7 @@ import java.util.Set;
 
 /**
  * Posiciones en vivo en Redis:
- *   unidad:{id}              hash con rutaId, lat, lng, vel (km/h), ts   (expira en 30 s)
+ *   unidad:{id}              hash con rutaId, lat, lng, vel (km/h), ts, tipo, dueno   (expira en 30 s)
  *   ruta:{rutaId}:unidades   set con los ids activos de esa ruta         (expira en 30 s)
  */
 @Service
@@ -28,26 +31,34 @@ public class PosicionService {
     private final StringRedisTemplate redis;
     private final SimpMessagingTemplate ws;
     private final RutaService rutaService;
+    private final UsuarioRepository usuarios;
     private final Duration ttl;
+    private final boolean simulador;
 
     public PosicionService(StringRedisTemplate redis, SimpMessagingTemplate ws, RutaService rutaService,
-                           @Value("${rutaviva.posicion.ttl:30}") long ttlSegundos) {
+                           UsuarioRepository usuarios,
+                           @Value("${rutaviva.posicion.ttl:30}") long ttlSegundos,
+                           @Value("${rutaviva.datos-ejemplo:false}") boolean simulador) {
         this.redis = redis;
         this.ws = ws;
         this.rutaService = rutaService;
+        this.usuarios = usuarios;
+        this.simulador = simulador;
         this.ttl = Duration.ofSeconds(ttlSegundos);
     }
 
-    public UnidadDto registrar(PosicionRequest req) {
+    public UnidadDto registrar(PosicionRequest req, Long usuarioId) {
         if (!rutaService.existe(req.rutaId())) {
             throw new NoSuchElementException("La ruta " + req.rutaId() + " no existe");
         }
+        String tipo = tipoPermitido(usuarioId, req.rutaId());
         String clave = claveUnidad(req.unidadId());
         long ahora = System.currentTimeMillis();
         double velocidad = 0;
 
         Map<Object, Object> previo = redis.opsForHash().entries(clave);
         if (!previo.isEmpty()) {
+            validarDueno(previo.get("dueno"), usuarioId);
             String rutaPrevia = (String) previo.get("rutaId");
             if (!req.rutaId().toString().equals(rutaPrevia)) {
                 // Cambio de ruta: lo sacamos del set de la ruta anterior
@@ -63,6 +74,8 @@ public class PosicionService {
         datos.put("lng", req.lng().toString());
         datos.put("vel", Double.toString(velocidad));
         datos.put("ts", Long.toString(ahora));
+        datos.put("tipo", tipo);
+        datos.put("dueno", usuarioId.toString());
         redis.opsForHash().putAll(clave, datos);
         redis.expire(clave, ttl);
 
@@ -70,14 +83,19 @@ public class PosicionService {
         redis.opsForSet().add(claveRuta, req.unidadId());
         redis.expire(claveRuta, ttl);
 
-        UnidadDto unidad = new UnidadDto(req.unidadId(), req.rutaId(), req.lat(), req.lng(), velocidad, ahora);
+        UnidadDto unidad = new UnidadDto(req.unidadId(), req.rutaId(), req.lat(), req.lng(), velocidad, ahora, tipo);
         ws.convertAndSend("/topic/ruta/" + req.rutaId(), unidad);
         return unidad;
     }
 
     /** El pasajero se bajo o dejo de compartir. */
-    public void salir(String unidadId) {
+    public void salir(String unidadId, Long usuarioId) {
         String clave = claveUnidad(unidadId);
+        Object dueno = redis.opsForHash().get(clave, "dueno");
+        if (dueno == null) {
+            return; // ya habia expirado
+        }
+        validarDueno(dueno, usuarioId);
         Object rutaId = redis.opsForHash().get(clave, "rutaId");
         if (rutaId != null) {
             redis.opsForSet().remove(claveRuta(Long.valueOf(rutaId.toString())), unidadId);
@@ -103,9 +121,36 @@ public class PosicionService {
                     Double.parseDouble((String) h.get("lat")),
                     Double.parseDouble((String) h.get("lng")),
                     Double.parseDouble((String) h.get("vel")),
-                    Long.parseLong((String) h.get("ts"))));
+                    Long.parseLong((String) h.get("ts")),
+                    (String) h.get("tipo")));
         }
         return resultado;
+    }
+
+    /** El chofer solo reporta en su ruta asignada; el SuperAdmin solo simula, y solo en el ambiente de pruebas. */
+    private String tipoPermitido(Long usuarioId, Long rutaId) {
+        Usuario u = usuarios.findById(usuarioId).orElseThrow(() -> new NoSuchElementException("El usuario no existe"));
+        return switch (u.getRol()) {
+            case PASAJERO -> "PASAJERO";
+            case CHOFER -> {
+                if (!rutaId.equals(u.getRutaId())) {
+                    throw new AccessDeniedException("Esa no es tu ruta asignada");
+                }
+                yield "CHOFER";
+            }
+            case SUPERADMIN -> {
+                if (!simulador) {
+                    throw new AccessDeniedException("El simulador solo funciona en pruebas");
+                }
+                yield "SIMULADA";
+            }
+        };
+    }
+
+    private static void validarDueno(Object dueno, Long usuarioId) {
+        if (!usuarioId.toString().equals(dueno)) {
+            throw new AccessDeniedException("Esa unidad es de otro usuario");
+        }
     }
 
     /** Velocidad suavizada (km/h) con la posicion anterior; descarta saltos imposibles del GPS. */
