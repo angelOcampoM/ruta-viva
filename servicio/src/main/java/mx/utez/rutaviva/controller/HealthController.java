@@ -11,7 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Jenkins llama a /api/health al final del pipeline.
+ * Jenkins llama a /health al final del pipeline.
  * Responde 200 solo si MySQL y Redis contestan; si no, 503.
  */
 @RestController
@@ -25,7 +25,7 @@ public class HealthController {
         this.redis = redis;
     }
 
-    @GetMapping("/api/health")
+    @GetMapping("/health")
     public ResponseEntity<ApiResponse<Map<String, String>>> health() {
         Map<String, String> estado = new LinkedHashMap<>();
         boolean ok = true;

@@ -20,3 +20,6 @@ infra/certbot/
 # Llaves de acceso a la EC2 (NUNCA subirlas)
 *.pem
 *.ppk
+
+# Los .env reales de cada ambiente (se suben a Jenkins, no a git)
+secretos/

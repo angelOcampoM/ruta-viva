@@ -1,5 +1,5 @@
-# nginx (HTTPS) + certbot (renovacion). Es el mismo stack que armaron en clase.
-# Se levanta UNA vez a mano en la EC2; Jenkins no lo toca.
+# Infraestructura compartida por TODOS los proyectos de la EC2:
+# un proxy inverso, un certbot y un MySQL. Se levanta a mano; Jenkins no la toca.
 services:
   nginx:
     image: nginx:latest
@@ -29,3 +29,39 @@ services:
         certbot renew --webroot -w /var/www/certbot;
         sleep 12h;
       done'
+
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    restart: unless-stopped
+    command: ["--performance-schema=OFF", "--innodb-buffer-pool-size=128M"]
+    environment:
+      TZ: America/Mexico_City
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?falta infra/.env}
+      # root solo entra desde dentro del contenedor, nunca por el 3306 de internet
+      MYSQL_ROOT_HOST: localhost
+      RUTA_PROD_PASS: ${RUTA_PROD_PASS:?}
+      RUTA_TEST_PASS: ${RUTA_TEST_PASS:?}
+      CLOSET_PROD_PASS: ${CLOSET_PROD_PASS:?}
+      CLOSET_TEST_PASS: ${CLOSET_TEST_PASS:?}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # Solo corre la primera vez, con el volumen vacio
+      - ./mysql/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    networks:
+      # Redes aisladas: cada API ve a MySQL, pero no a las APIs del otro proyecto
+      ruta-net:
+        aliases: [database]
+      closet-net:
+        aliases: [database]
+
+volumes:
+  mysql-data:
+
+networks:
+  ruta-net:
+    name: ruta-net
+  closet-net:
+    name: closet-net

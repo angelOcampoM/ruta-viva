@@ -8,6 +8,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import org.springframework.web.server.ResponseStatusException;
+
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
 
@@ -27,9 +29,20 @@ public class ErrorHandler {
         return respuesta(HttpStatus.BAD_REQUEST, detalle);
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiResponse<Void>> reglaDeNegocio(IllegalArgumentException e) {
+        return respuesta(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiResponse<Void>> conEstado(ResponseStatusException e) {
+        return ResponseEntity.status(e.getStatusCode())
+                .body(ApiResponse.error(e.getReason(), e.getStatusCode().value()));
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> ilegible(HttpMessageNotReadableException e) {
-        return respuesta(HttpStatus.BAD_REQUEST, "JSON invalido o tipo de reporte desconocido (usa LLENA, NO_PASO o DESVIO)");
+        return respuesta(HttpStatus.BAD_REQUEST, "Los datos enviados no tienen el formato correcto");
     }
 
     private static ResponseEntity<ApiResponse<Void>> respuesta(HttpStatus status, String mensaje) {

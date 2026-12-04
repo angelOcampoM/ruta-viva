@@ -1,14 +1,15 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// En desarrollo (npm run dev) manda /api y /ws al Spring local en el 8080.
-// En produccion nginx hace este trabajo.
+// VITE_BASE es la ruta del proxy donde vive el front, ej. /rutaviva/
+// En desarrollo (npm run dev) manda /api al Spring local en el 8080, sin el prefijo,
+// igual que lo hace nginx en la EC2.
 export default defineConfig({
+  base: process.env.VITE_BASE || '/',
   plugins: [react()],
   server: {
     proxy: {
-      '/api': 'http://localhost:8080',
-      '/ws': { target: 'ws://localhost:8080', ws: true },
+      '/api': { target: 'http://localhost:8080', ws: true, rewrite: (ruta) => ruta.replace(/^\/api/, '') },
     },
   },
 })

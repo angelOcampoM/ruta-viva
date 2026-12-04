@@ -14,6 +14,11 @@ RUN npm ci
 
 COPY . .
 
+# Vienen del .env por docker-compose: Vite las deja fijas al compilar
+ARG VITE_BASE
+ARG VITE_API_URL
+ARG VITE_AMBIENTE
+
 RUN npm run build
 
 

@@ -52,6 +52,18 @@ public class ReporteService {
                 .toList();
     }
 
+    /** Para el panel del SuperAdmin: los ultimos 100, vigentes o no. */
+    @Transactional(readOnly = true)
+    public List<ReporteDto> ultimos() {
+        return reportes.findTop100ByOrderByCreadoEnDesc().stream().map(ReporteService::aDto).toList();
+    }
+
+    @Transactional
+    public void eliminar(Long id) {
+        reportes.delete(reportes.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("El reporte " + id + " no existe")));
+    }
+
     private static ReporteDto aDto(Reporte r) {
         return new ReporteDto(r.getId(), r.getRutaId(), r.getTipo(), r.getLat(), r.getLng(),
                 r.getCreadoEn().atZone(ZoneId.systemDefault()).toInstant().toString());
