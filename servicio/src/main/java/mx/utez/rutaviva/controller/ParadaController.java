@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/paradas")
+@RequestMapping("/paradas")
 public class ParadaController {
 
     private final EtaService etaService;

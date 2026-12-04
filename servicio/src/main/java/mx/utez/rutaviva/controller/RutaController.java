@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/rutas")
+@RequestMapping("/rutas")
 public class RutaController {
 
     private final RutaService rutaService;

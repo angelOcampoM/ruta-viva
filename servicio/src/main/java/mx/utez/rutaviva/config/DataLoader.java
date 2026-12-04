@@ -1,45 +1,36 @@
 package mx.utez.rutaviva.config;
 
 import mx.utez.rutaviva.dto.Coordenada;
-import mx.utez.rutaviva.model.Parada;
-import mx.utez.rutaviva.model.PuntoRuta;
-import mx.utez.rutaviva.model.Ruta;
-import mx.utez.rutaviva.repository.ParadaRepository;
-import mx.utez.rutaviva.repository.PuntoRutaRepository;
+import mx.utez.rutaviva.dto.ParadaRequest;
+import mx.utez.rutaviva.dto.RutaRequest;
 import mx.utez.rutaviva.repository.RutaRepository;
-import mx.utez.rutaviva.service.Geo;
+import mx.utez.rutaviva.service.CatalogoService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 
 /**
- * Carga 3 rutas de ejemplo la primera vez que arranca (si la tabla ruta esta vacia).
- *
- * OJO: los trazos son APROXIMADOS, solo para probar. Reemplacenlos por los trazos reales:
- * dibujen cada ruta en https://geojson.io, copien las coordenadas y pongan aqui
- * los vertices como {lat, lng}.
+ * Rutas de ejemplo con trazos APROXIMADOS. Solo se cargan con ENV_DATOS_EJEMPLO=true
+ * (local y test). En prod las rutas las da de alta el SuperAdmin desde su panel.
  */
 @Component
+@ConditionalOnProperty(name = "rutaviva.datos-ejemplo", havingValue = "true")
 public class DataLoader implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DataLoader.class);
-    /** Un punto del trazo cada ~80 m para que el movimiento y el ETA sean suaves. */
-    private static final double PASO_METROS = 80;
 
     private final RutaRepository rutas;
-    private final PuntoRutaRepository puntos;
-    private final ParadaRepository paradas;
+    private final CatalogoService catalogo;
 
-    public DataLoader(RutaRepository rutas, PuntoRutaRepository puntos, ParadaRepository paradas) {
+    public DataLoader(RutaRepository rutas, CatalogoService catalogo) {
         this.rutas = rutas;
-        this.puntos = puntos;
-        this.paradas = paradas;
+        this.catalogo = catalogo;
     }
 
     @Override
@@ -69,27 +60,13 @@ public class DataLoader implements CommandLineRunner {
                 new String[]{"Centro", "Sur", "Acatlipa", "Temixco"});
     }
 
-    /**
-     * Crea la ruta, su trazo densificado y una parada en los vertices 0, 2, 4 y 6.
-     */
+    /** Crea la ruta y una parada en los vertices 0, 2, 4 y 6. */
     private void crear(String nombre, String color, String tarifa, double[][] vertices, String[] nombresParadas) {
-        Ruta ruta = rutas.save(new Ruta(nombre, color, new BigDecimal(tarifa)));
-
-        List<Coordenada> base = new ArrayList<>();
-        for (double[] v : vertices) {
-            base.add(new Coordenada(v[0], v[1]));
-        }
-        List<Coordenada> trazo = Geo.densificar(base, PASO_METROS);
-        List<PuntoRuta> filas = new ArrayList<>();
-        for (int i = 0; i < trazo.size(); i++) {
-            filas.add(new PuntoRuta(ruta.getId(), i, trazo.get(i).lat(), trazo.get(i).lng()));
-        }
-        puntos.saveAll(filas);
-
+        var trazo = Arrays.stream(vertices).map(v -> new Coordenada(v[0], v[1])).toList();
+        Long rutaId = catalogo.crearRuta(new RutaRequest(nombre, color, new BigDecimal(tarifa), trazo)).id();
         for (int i = 0; i < nombresParadas.length; i++) {
             double[] v = vertices[Math.min(i * 2, vertices.length - 1)];
-            paradas.save(new Parada(ruta.getId(), nombresParadas[i], v[0], v[1]));
+            catalogo.crearParada(new ParadaRequest(rutaId, nombresParadas[i], v[0], v[1]));
         }
-        log.info("Ruta '{}' creada con {} puntos y {} paradas", nombre, trazo.size(), nombresParadas.length);
     }
 }

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Client } from '@stomp/stompjs'
+import { API_URL } from './api.js'
 
 /**
- * Se conecta por STOMP a /ws y escucha los canales de la ruta elegida.
+ * Se conecta por STOMP a la API y escucha los canales de la ruta elegida.
  * Si el WebSocket no conecta, App sigue funcionando con el polling de 5 s.
  */
-export function useTiempoReal(rutaId, { onUnidad, onReporte }) {
+export function useTiempoReal(rutaId, token, { onUnidad, onReporte }) {
   const [conectado, setConectado] = useState(false)
   const clienteRef = useRef(null)
   const handlers = useRef({ onUnidad, onReporte })
@@ -14,7 +15,8 @@ export function useTiempoReal(rutaId, { onUnidad, onReporte }) {
   useEffect(() => {
     const protocolo = window.location.protocol === 'https:' ? 'wss' : 'ws'
     const cliente = new Client({
-      brokerURL: `${protocolo}://${window.location.host}/ws`,
+      brokerURL: `${protocolo}://${window.location.host}${API_URL}/ws`,
+      connectHeaders: { Authorization: `Bearer ${token}` },
       reconnectDelay: 5000,
       onConnect: () => setConectado(true),
       onDisconnect: () => setConectado(false),
@@ -25,7 +27,7 @@ export function useTiempoReal(rutaId, { onUnidad, onReporte }) {
     return () => {
       cliente.deactivate()
     }
-  }, [])
+  }, [token])
 
   useEffect(() => {
     const cliente = clienteRef.current
