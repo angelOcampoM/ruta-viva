@@ -1,80 +1,57 @@
-# Ruta Viva: app completa (front, API, MySQL, Redis).
-# nginx + certbot viven aparte en infra/ y llegan a la app por host.docker.internal.
-# Los puertos 8090 y 8091 NO se abren en el Security Group: solo nginx (80/443) es publico.
+# Ruta Viva: front, API y Redis de UN ambiente (test o prod, lo decide el .env).
+# nginx, certbot y MySQL son compartidos por todos los proyectos y viven en infra/.
+# Los contenedores solo hablan HTTP; el HTTPS lo pone el proxy inverso.
+# Los puertos de aqui NO se abren en el Security Group.
 
 services:
-  ruta-front:
-    image: ruta-front:v1.0
+  front:
+    image: ruta-front:${ENV_AMBIENTE:?falta el .env}
     build:
       context: ./cliente
-    container_name: ruta-front
+      args:
+        VITE_BASE: ${ENV_FRONT_PATH}
+        VITE_API_URL: ${ENV_API_URL}
+        VITE_AMBIENTE: ${ENV_AMBIENTE}
+    container_name: ruta-front-${ENV_AMBIENTE}
     ports:
-      - "8090:80"
+      - "${ENV_FRONT_PORT}:80"
     restart: unless-stopped
-    networks:
-      - ruta-net
 
-  ruta-api:
-    image: ruta-api:v1.0
+  api:
+    image: ruta-api:${ENV_AMBIENTE}
     build:
       context: ./servicio
-    container_name: ruta-api
+    container_name: ruta-api-${ENV_AMBIENTE}
     environment:
       DC_SERVER_PORT: ${ENV_SERVER_PORT}
       DC_DB_HOST: ${ENV_DB_HOST}
       DC_DB_PORT: ${ENV_DB_PORT}
       DC_DB_NAME: ${ENV_DB_NAME}
       DC_DB_USER: ${ENV_DB_USER}
-      DC_DB_PASS: ${ENV_DB_PASS}
-      DC_REDIS_HOST: ${ENV_REDIS_HOST}
+      DC_DB_PASS: ${ENV_DB_PASS:?}
+      DC_REDIS_HOST: cache
+      DC_JWT_SECRET: ${ENV_JWT_SECRET:?}
+      DC_ADMIN_CORREO: ${ENV_ADMIN_CORREO:?}
+      DC_ADMIN_PASS: ${ENV_ADMIN_PASS:?}
+      DC_DATOS_EJEMPLO: ${ENV_DATOS_EJEMPLO:-false}
+      # En la EC2 (4 GB) corren 4 APIs, MySQL y Jenkins
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC
     ports:
-      - "8091:8080"
+      - "${ENV_API_PORT}:${ENV_SERVER_PORT}"
     depends_on:
-      ruta-db:
-        condition: service_healthy
-      ruta-cache:
-        condition: service_started
+      - cache
     restart: unless-stopped
     networks:
-      - ruta-net
+      - default   # con su propio Redis
+      - ruta-net  # con MySQL
 
-  ruta-db:
-    image: mysql:8.0
-    container_name: ruta-db
-    environment:
-      MYSQL_ROOT_PASSWORD: ${ENV_DB_PASS}
-      MYSQL_DATABASE: ${ENV_DB_NAME}
-      TZ: America/Mexico_City
-    volumes:
-      - ruta-db-data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-    restart: unless-stopped
-    networks:
-      ruta-net:
-        # Igual que en clase: docker run --network ... --network-alias database
-        # La API se conecta a MySQL por este nombre de servicio, nunca por localhost.
-        aliases:
-          - database
-
-  ruta-cache:
+  cache:
     image: redis:7-alpine
-    container_name: ruta-cache
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - ruta-cache-data:/data
+    container_name: ruta-cache-${ENV_AMBIENTE}
     restart: unless-stopped
-    networks:
-      - ruta-net
-
-volumes:
-  ruta-db-data:
-  ruta-cache-data:
 
 networks:
+  # La crea infra/. Aqui solo estan MySQL y las APIs de Ruta Viva:
+  # las de la otra app usan closet-net y no se ven entre si.
   ruta-net:
-    name: ruta-net
+    external: true

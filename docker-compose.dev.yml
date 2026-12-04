@@ -1,0 +1,15 @@
+# Base y cache para desarrollar en tu computadora (rama develop).
+# docker compose -f docker-compose.dev.yml up -d
+name: ruta-dev
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: ruta_viva
+    ports:
+      - "127.0.0.1:3306:3306"
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
