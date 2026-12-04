@@ -1,63 +1,69 @@
 # Ruta Viva
 
-Ruta Viva muestra en un mapa, en tiempo real, dónde va cada ruta de transporte público de Cuernavaca. Usa la ubicación que comparten los propios pasajeros.
+Ruta Viva muestra en un mapa, en tiempo real, dónde va cada ruta de transporte público de Cuernavaca. Los choferes comparten la posición oficial de su unidad y los pasajeros ayudan con su ubicación y sus reportes.
 
-**Stack:**
-
-- **Front:** React + Leaflet.
-- **API:** Spring Boot 4 (Java 25, compilado con JDK 26) con WebSocket.
+- **Front:** React + Leaflet. Es una PWA: se instala y funciona sin conexión.
+- **API:** Spring Boot 4 (Java 25), Spring Security con JWT y WebSocket.
 - **Datos:** MySQL 8 y Redis 7.
-- **Despliegue:**
-  - Docker Compose en una sola instancia EC2.
-  - Jenkins despliega en cada push a `test`.
-  - HTTPS con nginx, Let's Encrypt (certbot) y DuckDNS sobre una IP elástica.
+- **Despliegue:** Docker Compose en una EC2, Jenkins (pipelines de test y prod), nginx como proxy inverso con HTTPS de Let's Encrypt y dominio de DuckDNS.
+
+## Roles
+
+| Rol | Qué puede hacer |
+| --- | --- |
+| SuperAdmin | Alta, cambios y bajas de rutas (dibujando el trazo), paradas y usuarios. Revisa y elimina reportes |
+| Chofer | Inicia y termina turno en su ruta asignada |
+| Pasajero | Ve el mapa y los tiempos, comparte su ubicación y manda reportes |
+
+El registro público siempre crea pasajeros. El primer SuperAdmin se crea al arrancar con `ENV_ADMIN_CORREO` y `ENV_ADMIN_PASS`.
+
+Seguridad: contraseñas con BCrypt, tokens de 8 horas, validación de datos en la API, permisos por rol en cada endpoint y espera de 5 minutos después de 5 contraseñas incorrectas. El rol se consulta en la base en cada petición, así que desactivar una cuenta la saca de inmediato.
 
 ## Arquitectura
 
-```
-Internet ──443/80──► nginx (infra/) ──► :8090 ruta-front (React en nginx)
-                         │
-                         ├── /api ──► :8091 ruta-api (Spring) ──► ruta-db (MySQL)
-                         └── /ws  ──► :8091 ruta-api (WebSocket)  └► ruta-cache (Redis, TTL 30 s)
-
-Jenkins (:8080) ── push a test ──► docker compose build + up
-```
-
-En el Security Group solo se abren **22, 80, 443 y 8080**. Los puertos 8090, 8091, 3306 y 6379 quedan cerrados: solo nginx habla con la app.
-
-## Estructura
+La infraestructura de `infra/` es compartida por los dos proyectos de la EC2 (Ruta Viva y Closet Circular).
 
 ```
-ruta-viva/
-├── cliente/              React + Vite + Leaflet  (Dockerfile del Notion: node:24.22.1 → nginx)
-├── servicio/             Spring Boot 4, Java 25  (Dockerfile del Notion: maven temurin-26 → JRE 25)
-├── infra/                nginx + certbot (se levanta una vez a mano en la EC2)
-│   ├── docker-compose.yml
-│   └── nginx/default.http.conf, default.https.conf
-├── scripts/setup-ec2.sh  instala todo en la instancia nueva
-├── docker-compose.yml    la app: front, api, db, cache
-├── Jenkinsfile
-└── .env.example          copia como .env; en Jenkins es el Secret file "ruta-env"
+                       rutaviva-angel.duckdns.org
+                                  │ 80 / 443
+EC2 ─ Docker        nginx (único con HTTPS) ◄── certificados de certbot
+                                  │ HTTP
+   /rutaviva/       /rutaviva-api/       :8090  :8091   prod
+   /rutaviva-test/  /rutaviva-test-api/  :8092  :8093   test
+   /closet/         /closet-api/         :8094  :8095   prod
+   /closet-test/    /closet-test-api/    :8096  :8097   test
+                                  │
+                    MySQL 8 (ruta-net y closet-net)
+                    ruta_viva, ruta_viva_test, closet_circular, closet_circular_test
 ```
 
-## API
+- **Redes aisladas:** las APIs de cada proyecto comparten una red con MySQL y no ven a las del otro proyecto.
+- **Bases:** cada ambiente tiene su base y su usuario. El de test no puede entrar a prod. `root` no entra desde internet.
+- **Security Group:** solo 22, 80, 443, 8080 (Jenkins) y 3306 (MySQL). Los puertos 809x quedan cerrados.
 
-| Método | Ruta | Qué hace |
-| --- | --- | --- |
-| GET | `/api/rutas` | Lista de rutas |
-| GET | `/api/rutas/{id}` | Trazo y paradas |
-| GET | `/api/rutas/{id}/unidades` | Unidades activas (Redis) |
-| GET | `/api/rutas/{id}/reportes` | Reportes de los últimos 30 min |
-| POST | `/api/posiciones` | `{unidadId, rutaId, lat, lng}` |
-| DELETE | `/api/posiciones/{unidadId}` | Dejar de compartir |
-| GET | `/api/paradas/{id}/eta` | Minutos estimados a la parada |
-| POST | `/api/reportes` | `{rutaId, tipo: LLENA \| NO_PASO \| DESVIO, lat, lng}` |
-| GET | `/api/health` | 200 si MySQL y Redis responden |
+## Flujo de ramas
 
-WebSocket STOMP en `/ws`:
+```
+main (subida inicial, no se toca)    develop ──PR──► test ──PR──► prod
+```
 
-- `/topic/ruta/{id}` envía las posiciones.
-- `/topic/ruta/{id}/reportes` envía los reportes.
+| Rama | Ambiente | Pipeline | Credencial | Base |
+| --- | --- | --- | --- | --- |
+| `develop` | tu computadora | no lleva | no lleva | `docker-compose.dev.yml` |
+| `test` | `/rutaviva-test/` | `ruta-viva-test` | `ruta-env-test` | `ruta_viva_test`, con datos de ejemplo |
+| `prod` | `/rutaviva/` | `ruta-viva-prod` | `ruta-env-prod` | `ruta_viva`, sin datos de ejemplo |
+
+Los dos pipelines usan el mismo `Jenkinsfile`: la rama decide el ambiente. Hay un solo webhook por repositorio.
+
+## Desarrollo local
+
+```
+docker compose -f docker-compose.dev.yml up -d
+cd servicio && mvn spring-boot:run      # API en :8080
+cd cliente && npm install && npm run dev
+```
+
+El SuperAdmin local es `admin@rutaviva.local` con la contraseña `admin-local`.
 
 ---
 
@@ -70,24 +76,7 @@ WebSocket STOMP en `/ws`:
 > 3. En el navegador usa la **IP pública o elástica**, nunca la privada (172.31.x.x).
 > 4. Si editas `nginx/default.conf`, aplica el cambio con `docker compose up -d --force-recreate nginx`, no con `reload`.
 
-## 1. Subir el código a GitHub
-
-Crea el repo vacío `ruta-viva` en GitHub (sin README). En tu computadora, dentro de la carpeta `ruta-viva` (ya tiene `git init`, las ramas `main`, `develop` y `test` y los commits hechos):
-
-```
-git remote add origin https://github.com/TU_USUARIO/ruta-viva.git
-git push -u origin main
-git push -u origin develop
-git push -u origin test
-```
-
-Antes de subir, revisa que `.env` **no** aparezca en `git status`.
-
-Flujo de ramas: trabajas en `develop` → cuando algo está listo lo mezclas a `test` (Jenkins despliega) → cuando se aprueba lo mezclas a `main`.
-
-> Los commits van con tu nombre solamente, sin líneas `Co-Authored-By`.
-
-## 2. Crear la instancia (Notion → "EC2 en AWS")
+## 1. Crear la instancia (Notion → "EC2 en AWS")
 
 En el Learner Lab entra a EC2 → **Lanzar instancia**:
 
@@ -114,17 +103,18 @@ Instancia → pestaña **Seguridad** → clic en el grupo → **Editar reglas de
 | TCP personalizado | 8080 | Anywhere-IPv4 0.0.0.0/0 | Jenkins |
 | TCP personalizado | 80 | Anywhere-IPv4 0.0.0.0/0 | HTTP (nginx/certbot) |
 | TCP personalizado | 443 | Anywhere-IPv4 0.0.0.0/0 | HTTPS (nginx) |
+| MYSQL/Aurora | 3306 | Anywhere-IPv4 0.0.0.0/0 | MySQL |
 
-Dale **Guardar reglas**. Los puertos de la app (8090, 8091), MySQL (3306) y Redis (6379) **no** se abren: solo nginx habla con ellos.
+Dale **Guardar reglas**. Los puertos 8090 a 8097 **no** se abren: solo nginx habla con las apps.
 
-## 3. IP elástica y DuckDNS
+## 2. IP elástica y DuckDNS
 
 1. En EC2, ve a **Direcciones IP elásticas**.
    - Si quieres conservar el dominio de antes, selecciona la IP elástica vieja y usa **Disociar**. Después usa **Asociar** con la instancia nueva.
    - Si no, usa **Asignar** para crear una nueva y luego **Asociar** con la instancia nueva.
 2. En [duckdns.org](https://www.duckdns.org), escribe la IP elástica en tu subdominio y dale **update ip**. Debe salir *success*.
 
-## 4. Conectarse e instalar todo
+## 3. Conectarse e instalar todo
 
 Desde CloudShell, sube el `.pem` (Acciones → Cargar archivo) y luego:
 
@@ -147,116 +137,63 @@ Si el repo es privado, Git te pide usuario y contraseña. En la contraseña pega
 
 Al terminar, el script imprime la contraseña inicial de Jenkins. Cópiala, sal con `exit` y vuelve a entrar con `ssh` para que `docker` funcione sin `sudo`.
 
-## 5. Configurar Jenkins (Notion → "Instalación de Jenkins")
+## 4. Infraestructura: proxy, certbot y MySQL
 
-1. Abre `http://TU_IP_ELASTICA:8080`. Para desbloquearlo, en la EC2 corre `sudo cat /var/lib/jenkins/secrets/initialAdminPassword` y pega la contraseña.
-2. Elige **Install suggested plugins**.
-3. Crea tu usuario administrador con tu correo real. **No desactives la seguridad.**
-4. En *Instance Configuration* deja la URL con tu IP o dominio: `http://TU_IP_ELASTICA:8080/` → **Save and finish** → **Start using Jenkins**.
-5. Engrane ⚙️ → **Plugins → Available plugins** → busca e instala **GitHub Integration** (webhooks de GitHub).
-6. Engrane ⚙️ → **Credentials → (global) → Add credentials** y crea dos:
-
-   | ID | Tipo | Contenido |
-   | --- | --- | --- |
-   | `1` | Username with password | Usuario de GitHub + token clásico con scope `repo` |
-   | `ruta-env` | Secret file | Tu `.env` (cópialo de `.env.example` y cambia la contraseña) |
-
-7. **Nuevo Item → `ruta-viva` → Pipeline**:
-   - Triggers: ✅ **GitHub hook trigger for GITScm polling**
-   - Definition: *Pipeline script from SCM* · SCM: Git
-   - Repository URL: `https://github.com/TU_USUARIO/ruta-viva.git` · Credentials: `1`
-   - Branch: `*/test` · Script Path: `Jenkinsfile`
-8. Webhook en GitHub: repo → **Settings → Webhooks → Add webhook**:
-   - Payload URL: `http://TU_IP_ELASTICA:8080/github-webhook/` (con la `/` final)
-   - Content type: `application/json` · Evento: *Just the push event*
-   - Debe salir una palomita verde ✅ en *Recent Deliveries*.
-9. **Construir ahora**. El primer build tarda 5–10 min (descarga Maven y npm). La etapa **Verificar** debe terminar con `API arriba`.
-
-Para comprobarlo en la EC2:
-
-```
-docker ps
-curl http://localhost:8091/api/health
-```
-
-## 6. HTTPS (nginx + certbot)
-
-Dentro de la EC2:
+Se levanta una vez y **antes** que los pipelines, porque crea las redes `ruta-net` y `closet-net`. En la EC2:
 
 ```
 mkdir -p ~/environment
 cp -r ~/ruta-viva/infra/* ~/environment/
+cp ~/ruta-viva/infra/.env.example ~/environment/.env
 cd ~/environment
+nano .env
+```
+
+Llena las 5 contraseñas (solo letras y números). Con un dominio nuevo, primero saca el certificado:
+
+```
 cp nginx/default.http.conf nginx/default.conf
-nano nginx/default.conf
-```
-
-Cambia `TU_DOMINIO` por tu subdominio (ej. `angelocampo`). Guarda con `Ctrl+O`, Enter y `Ctrl+X`.
-
-Levanta nginx y prueba:
-
-```
+sed -i 's/TU_DOMINIO/rutaviva-angel/g' nginx/default.conf
 docker compose up -d nginx
-curl http://TU_DOMINIO.duckdns.org
+docker compose run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d rutaviva-angel.duckdns.org --email TU_CORREO --agree-tos --no-eff-email
 ```
 
-Debe responder `Servidor HTTP funcionando`. Ahora saca el certificado:
-
-```
-docker compose run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d TU_DOMINIO.duckdns.org --email TU_CORREO@utez.edu.mx --agree-tos --no-eff-email
-```
-
-Debe decir `Successfully received certificate`. Ahora cambia a la configuración final:
+Ya con certificado:
 
 ```
 cp nginx/default.https.conf nginx/default.conf
-sed -i 's/TU_DOMINIO/angelocampo/g' nginx/default.conf
-```
-
-En el `sed`, cambia `angelocampo` por tu subdominio. Luego aplica, prueba y deja certbot corriendo:
-
-```
-docker compose up -d --force-recreate nginx
+sed -i 's/TU_DOMINIO/rutaviva-angel/g' nginx/default.conf
+docker compose up -d --force-recreate
 docker exec nginx nginx -t
-docker compose up -d certbot
+docker logs mysql 2>&1 | grep Base
 docker compose run --rm --entrypoint certbot certbot renew --dry-run
 ```
 
-Debe salir `test is successful` y `all simulated renewals succeeded`.
+Deben salir `test is successful`, 4 líneas `Base ... lista` y `all simulated renewals succeeded`. Para que nginx tome los certificados renovados, en `crontab -e`: `0 4 * * 1 docker exec nginx nginx -s reload`.
 
-## 7. Probar la app
+> Cada vez que cambies `default.conf`, reinicia el proxy: `docker compose up -d --force-recreate nginx`.
 
-Abre `https://TU_DOMINIO.duckdns.org`:
+## 5. Jenkins
 
-- Deben aparecer el candado y las 3 rutas.
-- En el panel, **+ Simular unidad** pone una unidad moviéndose sobre la ruta. Sirve para la demo si no hay GPS dentro del salón.
-- Desde el celular, **Voy en esta ruta** comparte tu ubicación real cada 5 s. Esto requiere HTTPS.
-- Toca una parada para ver el tiempo estimado.
-- **Va llena / No pasó / Desvío** crea un reporte que los demás ven al instante.
+1. Abre `http://TU_IP_ELASTICA:8080`, desbloquéalo, instala los plugins sugeridos y **GitHub Integration**.
+2. **Administrar Jenkins → Nodes → Built-In Node → Configurar**: deja *Number of executors* en `1`. Con 4 GB de RAM conviene un build a la vez.
+3. **Credentials → (global) → Add credentials**:
 
-Para la demo de CI/CD:
+   | ID | Tipo | Contenido |
+   | --- | --- | --- |
+   | `1` | Username with password | Usuario de GitHub + token con scope `repo` |
+   | `ruta-env-test` | Secret file | `.env` de test (ver `.env.example`) |
+   | `ruta-env-prod` | Secret file | `.env` de prod |
 
-1. Cambia un texto del front.
-2. Haz `git push` a `test`.
-3. Muestra el pipeline en Jenkins hasta que salga en verde.
-4. Recarga la página para que se vea el cambio.
+4. Crea 2 jobs de tipo **Pipeline**, con *GitHub hook trigger for GITScm polling* y *Pipeline script from SCM* (Git, credencial `1`, Script Path `Jenkinsfile`):
 
-## 8. Desarrollo local (opcional)
+   | Job | Branch |
+   | --- | --- |
+   | `ruta-viva-test` | `*/test` |
+   | `ruta-viva-prod` | `*/prod` |
 
-```
-# Terminal 1: MySQL y Redis
-docker run -d --name dev-mysql -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=ruta_viva -p 3306:3306 mysql:8.0
-docker run -d --name dev-redis -p 6379:6379 redis:7-alpine
-
-# Terminal 2: API (usa localhost/root por defecto)
-cd servicio
-mvn spring-boot:run
-
-# Terminal 3: front (Vite manda /api y /ws al 8080)
-cd cliente
-npm install
-npm run dev
-```
+5. GitHub → **Settings → Webhooks**: un solo webhook a `http://TU_IP_ELASTICA:8080/github-webhook/`, `application/json`, solo *push*.
+6. Dale **Construir ahora** una vez a cada job. El webhook solo dispara jobs que ya corrieron al menos una vez.
 
 ## Problemas comunes
 
@@ -268,17 +205,9 @@ npm run dev
 | `nginx -t` falla en una línea que ya no existe | El contenedor ve el archivo viejo | `docker compose up -d --force-recreate nginx` |
 | certbot: `Read-only file system` | Volúmenes de certbot con `:ro` | Quita `:ro` solo en el servicio certbot |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | Misma IP, instancia nueva | `ssh-keygen -R TU_IP_ELASTICA` |
-| El botón "Voy en esta ruta" no hace nada | Abriste por http o por IP | Usa `https://TU_DOMINIO.duckdns.org` |
+| El botón "Voy en esta ruta" no hace nada | Abriste por http o por IP | Usa `https://TU_DOMINIO.duckdns.org/rutaviva/` |
 | Build de Jenkins muy lento o se cae | Poca RAM | Revisa `free -h`; el script crea 2 GB de swap |
 | Webhook en GitHub con ❌ | Puerto 8080 cerrado o falta la `/` final | Revisa el Security Group y la URL `.../github-webhook/` |
-| La API no conecta a MySQL | Usaste `localhost` en el `.env` | `ENV_DB_HOST=database` (alias de red, como en clase) |
-
-## Datos de ejemplo
-
-Al arrancar con la base vacía, `DataLoader` crea 3 rutas: Centro–Buenavista, Centro–Jiutepec y Centro–Temixco. Sus trazos son **aproximados**, solo para probar.
-
-Para poner los trazos reales:
-
-1. Dibuja cada ruta en [geojson.io](https://geojson.io).
-2. Copia las coordenadas a `servicio/src/main/java/mx/utez/rutaviva/config/DataLoader.java`. Ojo: geojson usa el orden `[lng, lat]`, y el `DataLoader` espera `{lat, lng}`.
-3. Para que vuelva a cargar, borra las tablas o el volumen `ruta_ruta-db-data`.
+| La API no conecta a MySQL | Usaste `localhost` o la contraseña no es la de `~/environment/.env` | `ENV_DB_HOST=database` y revisa `ENV_DB_PASS` |
+| `network ruta-net declared as external, but could not be found` | Falta la infraestructura | Levanta primero `~/environment` |
+| 502 Bad Gateway | El contenedor está apagado o Spring sigue arrancando | Espera 1 min y revisa `docker ps` |
